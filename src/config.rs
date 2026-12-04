@@ -158,6 +158,11 @@ pub struct Endpoint {
     pub timeout: u64,
     pub transcribe_model: String,
     pub extra: toml::Table,
+    /// POSTed (with warm_body) the moment speech starts, so the speech model loads while you talk
+    #[serde(default)]
+    pub warm_path: String,
+    #[serde(default)]
+    pub warm_body: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

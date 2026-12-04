@@ -544,6 +544,8 @@ fn cmd_ptt(cfg: &Config, what: &str, o_pid: Option<&str>, o: &mut Opts) -> i32 {
                 let mut c = Card::new("listening…");
                 c.lines.push(f.color("accent", "speak, then release"));
                 out::card(cfg, &c);
+                // recording runs on its own: load the speech model while they talk
+                llm::warm_now(&cfg.endpoint);
                 0
             }
             Err(e) => {

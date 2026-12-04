@@ -116,6 +116,36 @@ pub fn local_chat_json(
     })
 }
 
+/// Ask the server to load the speech model now (`endpoint.warm_path`), in the background: the
+/// load overlaps with the user still talking. Errors are only logged.
+pub fn warm(ep: &Endpoint) {
+    if ep.warm_path.is_empty() {
+        return;
+    }
+    let ep = ep.clone();
+    std::thread::spawn(move || warm_now(&ep));
+}
+
+/// `warm`, waiting for the answer (for short-lived processes such as `ptt start`).
+pub fn warm_now(ep: &Endpoint) {
+    if ep.warm_path.is_empty() {
+        return;
+    }
+    {
+        let t = std::time::Instant::now();
+        let body = if ep.warm_body.trim().is_empty() { "{}".to_string() } else { ep.warm_body.clone() };
+        let mut req = agent(ep.timeout).post(url(ep, &ep.warm_path)).header("Content-Type", "application/json");
+        if !ep.api_key.is_empty() {
+            req = req.header("Authorization", &format!("Bearer {}", ep.api_key));
+        }
+        match req.send(body.as_bytes()) {
+            Ok(r) if r.status().is_success() => eprintln!("warm: speech model ready in {} ms", t.elapsed().as_millis()),
+            Ok(r) => eprintln!("warm: HTTP {}", r.status().as_u16()),
+            Err(e) => eprintln!("warm: {e}"),
+        }
+    }
+}
+
 /// What Whisper heard: the text and the language it was in (ISO code, "" if the server doesn't say).
 #[derive(Debug, Clone, Default)]
 pub struct Heard {

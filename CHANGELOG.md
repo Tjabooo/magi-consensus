@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 (2026-12-04)
+
+- `endpoint.warm_path` / `warm_body`: POSTed when the wake word is heard or the talk key goes down, so a
+  server that unloads Whisper when idle loads it while you are still talking (npukit: `/npu/warm`,
+  `{"component":"asr"}`). Measured on npukit: 0.5 s load hidden, 0.3 s transcription after it.
+- Source files back to LF line endings (0.7.0 had CRLF in four of them).
+
 ## 0.7.0 (2026-12-04)
 
 - Claude as the brain: any model set to `claude` or `claude:NAME` runs through `claude -p` (Claude Code's

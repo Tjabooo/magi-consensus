@@ -13,6 +13,10 @@ url = "http://127.0.0.1:8080"   # OpenAI-compatible server (llama-server, npukit
 api_key = ""                    # sent as a Bearer token when set
 timeout = 120                   # seconds per request (a cold model load counts)
 transcribe_model = "whisper-1"  # "model" field of /v1/audio/transcriptions
+# POSTed when the wake word is heard or the talk key goes down, so a server that unloads Whisper when idle
+# loads it while you are still talking (npukit: warm_path = "/npu/warm", warm_body = '{"component":"asr"}')
+warm_path = ""
+warm_body = "{}"
 # merged into every chat request body; this turns Qwen3-style thinking off (fast, short answers)
 extra = { chat_template_kwargs = { enable_thinking = false } }
 

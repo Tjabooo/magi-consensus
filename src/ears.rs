@@ -508,6 +508,7 @@ pub fn run(cfg: &Config, handle: impl Fn(&str, &str) + Send + Sync + 'static) ->
                                 b.2 = true;
                             }
                             sh_bg(&cfg.ears.wake_sound);
+                            crate::llm::warm(&cfg.endpoint);
                             let mut c = out::Card::new("listening…");
                             c.lines.push(out::Fmt(&cfg.notify).color("accent", "say it"));
                             out::card(cfg, &c);
