@@ -267,13 +267,14 @@ fn plan_once(
 ) -> Result<Action, String> {
     let p = &cfg.planner;
     let v = llm::chat_json(
-        &cfg.endpoint,
+        cfg,
         &p.model,
         &planner_prompt(cfg, context),
         &(request_message(cfg, request, lang, history) + note),
         &planner_schema(),
         p.temperature,
         p.max_tokens,
+        true,
     )?;
     let get = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
     let mut a = Action {
@@ -346,7 +347,7 @@ fn vote_one(cfg: &Config, unit: &Unit, request: &str, action: &Action, context: 
         user.push_str(&format!("\nContext:\n{context}\n"));
     }
     let t = Instant::now();
-    match llm::chat_json(&cfg.endpoint, &unit.model, &system, &user, &ballot_schema(), unit.temperature, 120) {
+    match llm::chat_json(cfg, &unit.model, &system, &user, &ballot_schema(), unit.temperature, 120, false) {
         Ok(v) => {
             let verdict = v.get("verdict").and_then(Value::as_str).unwrap_or("").trim().to_uppercase();
             let reason = v.get("reason").and_then(Value::as_str).unwrap_or("").trim().to_string();
@@ -366,6 +367,39 @@ fn vote_one(cfg: &Config, unit: &Unit, request: &str, action: &Action, context: 
             error: true,
         },
     }
+}
+
+/// Command output retold as a spoken answer to the request (bug reports, lists, status), in the
+/// planner's voice and the reply language. Plain text, no markdown.
+pub fn digest(cfg: &Config, request: &str, said: &str, output: &str, lang: &str) -> Result<String, String> {
+    let schema = json!({
+        "type": "object",
+        "properties": {"reply": {"type": "string"}},
+        "required": ["reply"],
+        "additionalProperties": false
+    });
+    let mut system = String::from(
+        "You are MAGI, the user's voice assistant. A command ran for their request; turn its output into \
+         what you say out loud. It is SPOKEN: plain sentences, no markdown, lists, symbols, ids, URLs or \
+         emoji. Cover everything that matters for the request (read every item when they asked for all of \
+         them, in short), skip noise, never invent anything that is not in the output. Keep it under about \
+         120 words unless the request asks for everything in detail. Reply JSON: reply.",
+    );
+    let style = cfg.planner.style.trim();
+    if !style.is_empty() {
+        system.push_str(&format!("\n\nPersonality and tone:\n{style}"));
+    }
+    let out: String = output.chars().take(12000).collect();
+    let user = format!(
+        "Request: {request}\nYou already said: {said}\nReply in: {}\n\nCommand output:\n{out}",
+        language_name(if lang.is_empty() { "en" } else { lang })
+    );
+    let v = llm::chat_json(cfg, &cfg.planner.model, &system, &user, &schema, 0.4, 600, false)?;
+    let r = v.get("reply").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if r.is_empty() {
+        return Err("digest: empty reply".into());
+    }
+    Ok(r)
 }
 
 /// All units vote in parallel; a failed unit counts as DENY.

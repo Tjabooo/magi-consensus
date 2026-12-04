@@ -26,6 +26,43 @@ pub struct Config {
     pub ears: Ears,
     #[serde(default)]
     pub write: Write,
+    pub claude: Claude,
+    pub mic: Mic,
+}
+
+/// Claude as the brain (`claude -p`, claude.rs): models named "claude" or "claude:NAME" go here.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Claude {
+    pub enabled: bool,
+    /// the Claude Code CLI
+    pub binary: String,
+    /// CLAUDE_CONFIG_DIR folders of the logins to use; the one with the most usage left goes first
+    pub accounts: Vec<String>,
+    /// what "claude" means: sonnet, opus, haiku or a full model id
+    pub model: String,
+    /// low / medium / high ("" = the CLI's default)
+    pub effort: String,
+    /// seconds per call
+    pub timeout: u64,
+    /// local model (on [endpoint]) used when no login answers; "" = no fallback
+    pub fallback_model: String,
+    /// how long a usage lookup counts as fresh
+    pub usage_cache_s: u64,
+    /// built-in tools the planner may use for answers (e.g. "WebSearch,WebFetch"); "" = none
+    pub tools: String,
+}
+
+/// Her voice in your microphone (mic.rs): `from`'s outputs are linked into `into`'s inputs while on.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Mic {
+    /// node whose output ports carry her voice (a loopback of the TTS sink), "" = feature off
+    pub from: String,
+    /// the source other apps record (its input ports), e.g. "easyeffects_source"
+    pub into: String,
+    /// on until switched off (`consensus mic off`)
+    pub default_on: bool,
+    /// seconds between link checks in `consensus mic watch` / the ears daemon
+    pub check_s: u64,
 }
 
 /// `consensus write`: composing text from a brief.
@@ -216,6 +253,8 @@ pub struct Voice {
     pub prompt: String,
     pub tts: String,
     pub speak_output_chars: usize,
+    /// longer command output (or several lines) is turned into a spoken answer by the planner's model
+    pub digest_output: bool,
 }
 
 impl Notify {

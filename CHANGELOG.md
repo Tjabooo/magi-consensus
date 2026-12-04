@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 (2026-12-04)
+
+- Claude as the brain: any model set to `claude` or `claude:NAME` runs through `claude -p` (Claude Code's
+  CLI) with structured output, no CLAUDE.md, hooks, MCP servers or saved sessions. `[claude] accounts`
+  lists `CLAUDE_CONFIG_DIR` folders: the login with the most usage left (OAuth usage API, cached
+  `usage_cache_s`) goes first, one that hits a limit is skipped for 15 minutes, and when no login answers
+  `fallback_model` on the local endpoint takes over. `consensus usage [--say]` shows what each has left.
+- `claude.tools` (e.g. `"WebSearch,WebFetch"`) lets answers look things up.
+- `consensus write` streams from Claude too (falls back to the local model only if nothing was typed yet).
+- `voice.digest_output`: long or multi-line command output is retold as a short spoken answer.
+- `[mic]` + `consensus mic on|off|toggle|status|watch`: her voice linked into the microphone source
+  your call app records (the ears daemon keeps the links). `contrib/pipewire/magi-voice.conf` +
+  `magi-voice.service` make the TTS sink and its mic copy without restarting PipeWire.
+- votes.jsonl records which model answered (`brain`).
+
 ## 0.6.0 (2026-11-16)
 
 - Barge-in: the wake word keeps being listened for while MAGI is busy. Saying it again cuts her voice off

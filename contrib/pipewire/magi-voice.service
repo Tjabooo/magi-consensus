@@ -1,0 +1,12 @@
+[Unit]
+Description=MAGI voice sink (TTS to speakers + a copy for the mic)
+After=pipewire.service wireplumber.service
+BindsTo=pipewire.service
+
+[Service]
+ExecStart=/usr/bin/pipewire -c %h/.config/pipewire/magi-voice.conf
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service

@@ -1,6 +1,6 @@
 //! OpenAI-compatible client: chat completions with a JSON schema, and Whisper transcription.
 
-use crate::config::Endpoint;
+use crate::config::{Config, Endpoint};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -40,8 +40,52 @@ pub fn extract_json(text: &str) -> Option<Value> {
     serde_json::from_str(&text[start..=end]).ok().filter(Value::is_object)
 }
 
-/// One chat call constrained to `schema`; returns the parsed object.
+static BRAIN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Who answered the last chat call: "claude sonnet (claude-3)", "local fast (fallback)", ...
+pub fn last_brain() -> String {
+    BRAIN.lock().map(|b| b.clone()).unwrap_or_default()
+}
+
+pub fn set_brain(b: String) {
+    if let Ok(mut g) = BRAIN.lock() {
+        *g = b;
+    }
+}
+
+/// One chat call constrained to `schema`. Claude models ("claude", "claude:opus") go through
+/// `claude -p`; when no login answers, `[claude] fallback_model` on the local endpoint takes over.
+#[allow(clippy::too_many_arguments)]
 pub fn chat_json(
+    cfg: &Config,
+    model: &str,
+    system: &str,
+    user: &str,
+    schema: &Value,
+    temperature: f64,
+    max_tokens: u32,
+    tools: bool,
+) -> Result<Value, String> {
+    if let Some(m) = crate::claude::route(cfg, model) {
+        match crate::claude::chat_json(cfg, m, system, user, schema, tools) {
+            Ok(v) => return Ok(v),
+            Err(e) if cfg.claude.fallback_model.is_empty() => return Err(e),
+            Err(e) => {
+                eprintln!("{e}; falling back to the local model {:?}", cfg.claude.fallback_model);
+                let fb = &cfg.claude.fallback_model;
+                let v = local_chat_json(&cfg.endpoint, fb, system, user, schema, temperature, max_tokens)?;
+                set_brain(format!("local {fb} (fallback)"));
+                return Ok(v);
+            }
+        }
+    }
+    let v = local_chat_json(&cfg.endpoint, model, system, user, schema, temperature, max_tokens)?;
+    set_brain(format!("local {model}"));
+    Ok(v)
+}
+
+/// One chat call to the OpenAI-compatible endpoint, constrained to `schema`.
+pub fn local_chat_json(
     ep: &Endpoint,
     model: &str,
     system: &str,

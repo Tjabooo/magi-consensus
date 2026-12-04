@@ -106,6 +106,28 @@ model = ""
 busy_model = ""
 busy_when = ""
 
+[claude]
+# Claude as the brain through Claude Code's CLI (`claude -p`, your Claude subscription). Any model setting
+# ("planner.model", a unit's model, write.model) set to "claude" or "claude:opus" runs here.
+enabled = true
+binary = "claude"
+accounts = []                   # CLAUDE_CONFIG_DIR folders, e.g. ["~/.claude-2", "~/.claude-3"]: most usage left goes first
+model = "sonnet"
+effort = "low"
+timeout = 45
+fallback_model = ""             # local model on [endpoint] when Claude doesn't answer ("" = none)
+usage_cache_s = 90
+tools = ""                      # e.g. "WebSearch,WebFetch": lets answers look things up
+
+[mic]
+# Her voice in your microphone, so people in a call hear her too (mic.rs). Make a TTS sink with a
+# loopback copy whose node.autoconnect = false (contrib/pipewire/magi-voice.conf), point the TTS at the
+# sink, then name the copy and the source your apps record here.
+from = ""                       # e.g. "magi_voice_mic"
+into = ""                       # e.g. "easyeffects_source"
+default_on = true
+check_s = 3
+
 [context]
 # run before planning; trimmed output is shown to the planner and all units
 commands = []
@@ -135,6 +157,7 @@ tts = ""
 # a voice per reply language (the planner answers in the language you spoke); others use tts
 tts_voices = {}                 # e.g. { sv = "piper --model ~/.local/share/piper/sv_SE-alma-medium.onnx --output_raw ..." }
 speak_output_chars = 300        # how much command output is read aloud when the planner asks for it
+digest_output = true            # long or multi-line output is retold as a spoken answer (planner's model) instead
 
 # ── Fast path ────────────────────────────────────────────────────────────────
 # Phrases in [[commands]] run at once: no planner, no vote (you wrote them yourself).

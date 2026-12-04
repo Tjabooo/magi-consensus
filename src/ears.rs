@@ -364,6 +364,11 @@ enum State {
 /// The daemon. `handle` gets each transcript (wake word already removed).
 pub fn run(cfg: &Config, handle: impl Fn(&str, &str) + Send + Sync + 'static) -> Result<(), String> {
     let k = spotter(cfg)?;
+    if !cfg.mic.from.is_empty() {
+        // her voice in the mic: keep the links while the daemon runs
+        let c = cfg.clone();
+        std::thread::spawn(move || crate::mic::keep(&c));
+    }
     let mut stream = k.create_stream();
     if cfg.ears.record.is_empty() {
         return Err("ears.record is empty".into());

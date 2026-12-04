@@ -36,12 +36,24 @@ outvoted it. Dry run, so nothing ran.*
   the CPU (about 3 % of one core), then records until you stop talking and asks Whisper. Whisper must
   hear the wake word too, which cuts false wakes. `consensus ears off` / "MAGI, stop listening".
 - **Push to talk.** Hold a key, talk, release: Whisper transcribes, the board decides, Piper answers.
+- **Claude as the brain, local as the fallback.** Set a model to `claude` (or `claude:opus`) and it runs
+  through Claude Code's CLI (`claude -p`) on your Claude subscription: no CLAUDE.md, hooks or MCP
+  servers, structured JSON output, about 2-3 s a call. With several logins (`CLAUDE_CONFIG_DIR` folders)
+  the one with the most usage left goes first (`consensus usage`); one that hits a limit is skipped for
+  15 minutes. When none answers, `claude.fallback_model` on your local endpoint takes over. Answers can
+  look things up online (`claude.tools = "WebSearch,WebFetch"`).
+- **Output read the way a person would.** A status command's long or multi-line output (bug reports,
+  lists) is retold as a short spoken answer instead of being read out raw (`voice.digest_output`).
+- **Her voice in your mic.** `[mic]` links a copy of the TTS sink into the source your call app records,
+  so the people in your Discord call hear her too. "MAGI, get off my mic" / `consensus mic off` stops it;
+  the links come back by themselves after a PipeWire or Easy Effects restart. See
+  [contrib/pipewire](contrib/pipewire).
 - **Vote card** as a desktop notification (replaced in place: deliberating → voting → verdict).
 - **Everything logged**: `votes.jsonl` (request, command, each vote + reason, exit code, timings) and
   `last.json` for status bars.
 - **Free when idle.** Each request is one short process (only the optional wake-word listener stays
   running). Your model server decides when to unload (npukit and Ollama do it on their own).
-- **Local and generic.** Any OpenAI-compatible endpoint; models, personas, tools, rules and voice are
+- **Generic.** Claude or any OpenAI-compatible endpoint; models, personas, tools, rules and voice are
   config.
 
 ## Install

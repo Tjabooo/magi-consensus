@@ -1,5 +1,6 @@
 //! consensus: three LLM units vote on every action; it runs only with enough approvals.
 
+mod claude;
 mod config;
 mod council;
 mod ears;
@@ -8,6 +9,7 @@ mod fast;
 mod hush;
 mod llm;
 mod memory;
+mod mic;
 mod out;
 mod ptt;
 mod rules;
@@ -36,6 +38,8 @@ USAGE
   consensus write [--send] -- BRIEF             compose text (an essay, a reply...) and type it into the focused window; --stop ends it
   consensus hush                                cut MAGI off: stop her voice, drop what she is doing, stop a writer
   consensus log [N]                             last N decisions (default 10)
+  consensus usage [--say]                       Claude logins and the usage each has left (first = used next)
+  consensus mic on|off|toggle|status|watch      her voice in your microphone, so a call hears her too
   consensus forget [all]                        clear the conversation memory (all: standing notes too)
   consensus notes                               standing notes (from now on…, remember…)
   consensus config                              config path + effective settings
@@ -284,7 +288,9 @@ fn decide(cfg: &Config, request: &str, o: &Opts) -> i32 {
         }
     };
     record["action"] = json!(action);
+    record["brain"] = json!(llm::last_brain());
     println!("request : {request}");
+    println!("brain   : {}", llm::last_brain());
     if cut_off() {
         println!("INTERRUPTED: a newer request came in while planning");
         record["result"] = json!("interrupted");
@@ -429,8 +435,29 @@ fn decide(cfg: &Config, request: &str, o: &Opts) -> i32 {
     let spoken = if res.ok() {
         let mut s = action.reply.clone();
         if action.speak_output && !res.stdout.is_empty() {
-            let outp: String = res.stdout.chars().take(cfg.voice.speak_output_chars).collect();
-            s = if s.is_empty() { outp } else { format!("{s} {outp}") };
+            let long = res.stdout.chars().count() > 160 || res.stdout.trim().lines().count() > 1;
+            let told = if cfg.voice.digest_output && long && !private && !cut_off() {
+                match council::digest(cfg, request, &action.reply, &res.stdout, &action.reply_language) {
+                    Ok(t) => Some(t),
+                    Err(e) => {
+                        eprintln!("digest: {e}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            s = match told {
+                Some(t) => t,
+                None => {
+                    let outp: String = res.stdout.chars().take(cfg.voice.speak_output_chars).collect();
+                    if s.is_empty() {
+                        outp
+                    } else {
+                        format!("{s} {outp}")
+                    }
+                }
+            };
         }
         if s.is_empty() {
             "Done.".to_string()
@@ -688,8 +715,23 @@ fn main() {
             0
         }
         "log" => cmd_log(rest.first().and_then(|n| n.parse().ok()).unwrap_or(10)),
+        "usage" => claude::cmd_usage(&cfg, rest.iter().any(|a| a == "--say")),
+        "mic" => mic::cmd(&cfg, rest.first().map(String::as_str).unwrap_or("status"), o.quiet),
         "config" => {
             println!("# {}", config::config_path().display());
+            println!(
+                "claude {} ({} {}, {} logins, fallback {:?}) · mic {}",
+                if cfg.claude.enabled { "on" } else { "off" },
+                cfg.claude.model,
+                cfg.claude.effort,
+                cfg.claude.accounts.len().max(1),
+                cfg.claude.fallback_model,
+                if cfg.mic.from.is_empty() {
+                    "off".to_string()
+                } else {
+                    format!("{} → {}", cfg.mic.from, cfg.mic.into)
+                }
+            );
             println!(
                 "endpoint {} · planner {} · units {} · needed {}",
                 cfg.endpoint.url,

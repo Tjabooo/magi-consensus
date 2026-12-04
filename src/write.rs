@@ -550,8 +550,50 @@ fn writer_model(cfg: &Config) -> String {
 
 /// Streams a plain-text chat completion; `on_line` gets each finished line and returns false to stop.
 fn stream(cfg: &Config, user: &str, max_tokens: u32, mut on_line: impl FnMut(&str) -> bool) -> Result<(), String> {
+    let model = writer_model(cfg);
+    let Some(m) = crate::claude::route(cfg, &model) else {
+        return stream_local(cfg, &model, user, max_tokens, on_line);
+    };
+    let mut pending = String::new();
+    let mut any = false;
+    let mut stopped = false;
+    let r = crate::claude::stream(cfg, m, SYSTEM, user, |t| {
+        any = true;
+        pending.push_str(t);
+        while let Some(i) = pending.find('\n') {
+            let line: String = pending.drain(..=i).collect();
+            if !on_line(line.trim_end_matches('\n')) {
+                stopped = true;
+                return false;
+            }
+        }
+        true
+    });
+    match r {
+        Ok(()) => {
+            if !stopped && !pending.trim().is_empty() {
+                on_line(&pending);
+            }
+            Ok(())
+        }
+        // half a text is already typed: don't start over with another model
+        Err(e) if any || cfg.claude.fallback_model.is_empty() => Err(e),
+        Err(e) => {
+            eprintln!("{e}; writing with the local model {:?} instead", cfg.claude.fallback_model);
+            stream_local(cfg, &cfg.claude.fallback_model.clone(), user, max_tokens, on_line)
+        }
+    }
+}
+
+/// Streams from the OpenAI-compatible endpoint.
+fn stream_local(
+    cfg: &Config,
+    model: &str,
+    user: &str,
+    max_tokens: u32,
+    mut on_line: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
     let ep = &cfg.endpoint;
-    let model = &writer_model(cfg);
     let mut body = json!({
         "model": model,
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
