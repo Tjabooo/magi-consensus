@@ -1,0 +1,12 @@
+[Unit]
+Description=MAGI Consensus voice: keeps the Kokoro model loaded for `consensus say`
+After=pipewire.service
+
+[Service]
+ExecStart=%h/.local/bin/consensus tts serve
+Nice=0
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

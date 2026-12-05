@@ -44,6 +44,9 @@ outvoted it. Dry run, so nothing ran.*
   look things up online (`claude.tools = "WebSearch,WebFetch"`).
 - **Output read the way a person would.** A status command's long or multi-line output (bug reports,
   lists) is retold as a short spoken answer instead of being read out raw (`voice.digest_output`).
+- **A voice that stays loaded.** `consensus tts serve` keeps a [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)
+  voice (sherpa-onnx, CPU) in memory; set `voice.tts = "consensus say --sid 6 --speed 0.75"` and she starts
+  talking while the rest of the reply is still being made. English and Mandarin voices.
 - **Her voice in your mic.** `[mic]` links a copy of the TTS sink into the source your call app records,
   so the people in your Discord call hear her too. "MAGI, get off my mic" / `consensus mic off` stops it;
   the links come back by themselves after a PipeWire or Easy Effects restart. See

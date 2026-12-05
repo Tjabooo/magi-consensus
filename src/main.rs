@@ -13,6 +13,7 @@ mod mic;
 mod out;
 mod ptt;
 mod rules;
+mod voice;
 mod write;
 
 use config::Config;
@@ -38,6 +39,8 @@ USAGE
   consensus write [--send] -- BRIEF             compose text (an essay, a reply...) and type it into the focused window; --stop ends it
   consensus hush                                cut MAGI off: stop her voice, drop what she is doing, stop a writer
   consensus log [N]                             last N decisions (default 10)
+  consensus say [--sid N] [--lang en|zh] [--speed X]  speak stdin with the Kokoro voice ([speak])
+  consensus tts serve                           keep the Kokoro voice loaded for `say` (a user service)
   consensus usage [--say]                       Claude logins and the usage each has left (first = used next)
   consensus mic on|off|toggle|status|watch      her voice in your microphone, so a call hears her too
   consensus forget [all]                        clear the conversation memory (all: standing notes too)
@@ -717,6 +720,20 @@ fn main() {
             0
         }
         "log" => cmd_log(rest.first().and_then(|n| n.parse().ok()).unwrap_or(10)),
+        "say" => voice::cmd_say(&cfg, &rest),
+        "tts" => match rest.first().map(String::as_str) {
+            Some("serve") => match voice::serve(&cfg) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("tts: {e}");
+                    1
+                }
+            },
+            _ => {
+                eprintln!("usage: consensus tts serve");
+                64
+            }
+        },
         "usage" => claude::cmd_usage(&cfg, rest.iter().any(|a| a == "--say")),
         "mic" => mic::cmd(&cfg, rest.first().map(String::as_str).unwrap_or("status"), o.quiet),
         "config" => {

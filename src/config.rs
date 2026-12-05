@@ -28,6 +28,22 @@ pub struct Config {
     pub write: Write,
     pub claude: Claude,
     pub mic: Mic,
+    pub speak: Speak,
+}
+
+/// Kokoro voice (voice.rs): `consensus tts serve` keeps it loaded, `consensus say` speaks through it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Speak {
+    /// folder of a sherpa-onnx Kokoro model (model.int8.onnx, voices.bin, tokens.txt, lexicons)
+    pub model_dir: String,
+    pub threads: i32,
+    /// "" = $XDG_STATE_HOME/magi-consensus/tts.sock
+    pub socket: String,
+    /// default voice id and speed (1 = normal, 0.75 = slower)
+    pub sid: i32,
+    pub speed: f64,
+    /// plays 16-bit mono PCM from stdin; {rate} is the model's sample rate
+    pub play: String,
 }
 
 /// Claude as the brain (`claude -p`, claude.rs): models named "claude" or "claude:NAME" go here.

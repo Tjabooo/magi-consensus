@@ -123,6 +123,16 @@ fallback_model = ""             # local model on [endpoint] when Claude doesn't 
 usage_cache_s = 90
 tools = ""                      # e.g. "WebSearch,WebFetch": lets answers look things up
 
+[speak]
+# Kokoro through sherpa-onnx on the CPU (voice.rs). Run `consensus tts serve` (a user service) to keep the
+# model loaded, then use `consensus say --sid 6 --lang en --speed 0.75` as voice.tts.
+model_dir = "~/.local/share/magi-consensus/tts/kokoro-int8-multi-lang-v1_0"
+threads = 4
+socket = ""
+sid = 6                         # af_nicole (zf_xiaoxiao = 47 for Mandarin)
+speed = 1.0
+play = "pw-play --raw --rate {rate} --channels 1 --format s16 -"
+
 [mic]
 # Her voice in your microphone, so people in a call hear her too (mic.rs). Make a TTS sink with a
 # loopback copy whose node.autoconnect = false (contrib/pipewire/magi-voice.conf), point the TTS at the

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 (2026-12-05)
+
+- Kokoro voice kept loaded: `consensus tts serve` (contrib/systemd/magi-tts.service) holds a sherpa-onnx
+  Kokoro model on the CPU; `consensus say [--sid N] [--lang en|zh] [--speed X]` speaks stdin through it,
+  sentence by sentence as it is made (first audio ~0.5 s idle, ~1.4 s under heavy load). Without the
+  server, `say` loads the model itself. `[speak]`: model_dir, threads, voice id, speed, player.
+- English numbers are spelled out before speaking (Kokoro silently skipped "30" and "2").
+
 ## 0.7.2 (2026-12-05)
 
 - `claude.binary = "claude"` is also found in ~/.local/bin when it isn't on PATH (systemd user services,
