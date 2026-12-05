@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 (2026-12-05)
+
+- `claude.binary = "claude"` is also found in ~/.local/bin when it isn't on PATH (systemd user services,
+  like the ears daemon, usually don't have that folder; every voice request fell back to the local model).
+
 ## 0.7.1 (2026-12-04)
 
 - `endpoint.warm_path` / `warm_body`: POSTed when the wake word is heard or the talk key goes down, so a

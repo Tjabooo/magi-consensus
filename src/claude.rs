@@ -206,10 +206,27 @@ fn looks_limited(text: &str) -> bool {
     .any(|w| t.contains(w))
 }
 
+/// The CLI to run: a bare name is looked up on PATH, then in ~/.local/bin (where Claude Code's installer
+/// puts it; systemd user services usually don't have that folder on PATH).
+fn binary(b: &str) -> PathBuf {
+    let p = config::expand(b);
+    if p.components().count() > 1 {
+        return p;
+    }
+    let on_path =
+        std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(&p).is_file()));
+    let local = config::home().join(".local/bin").join(&p);
+    if !on_path && local.is_file() {
+        local
+    } else {
+        p
+    }
+}
+
 /// The `claude -p` command for one login.
 fn command(cfg: &Config, login: &Login, model: &str, system: &str, output: &str, tools: bool) -> Command {
     let c = &cfg.claude;
-    let mut cmd = Command::new(config::expand(&c.binary));
+    let mut cmd = Command::new(binary(&c.binary));
     if let Some(d) = &login.dir {
         cmd.env("CLAUDE_CONFIG_DIR", d);
     }
