@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2 (2026-12-05)
+
+- `voice.languages`: the languages you speak (e.g. ["en", "sv", "zh"]). When Whisper guesses another one
+  (accented Swedish after an English-sounding "MAGI" came out as French), the clip is transcribed again in
+  the likeliest allowed language (remapped ones add up: da + no count for sv).
+- Wake word spellings Whisper uses in Swedish: magge, matty, maddy, maggan.
+
 ## 0.9.1 (2026-12-05)
 
 - Her voice no longer skips words. sherpa-onnx's Kokoro drops every word missing from its lexicon

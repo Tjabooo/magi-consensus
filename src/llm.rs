@@ -160,16 +160,23 @@ const SECOND_LANGUAGE: f64 = 0.15;
 
 /// Transcribe a WAV. `language` empty = auto-detect; a detected language that is a key of `remap`
 /// is transcribed again as the value (Swedish heard as Danish/Norwegian → "sv").
-pub fn transcribe(
-    ep: &Endpoint,
-    wav: &[u8],
-    language: &str,
-    prompt: &str,
-    remap: &BTreeMap<String, String>,
-) -> Result<Heard, String> {
+pub fn transcribe(ep: &Endpoint, wav: &[u8], voice: &crate::config::Voice) -> Result<Heard, String> {
+    let (language, prompt, remap) = (voice.language.as_str(), voice.prompt.as_str(), &voice.language_remap);
     let v = transcribe_once(ep, wav, language, prompt)?;
     let mut heard = heard_from(&v, language);
     if language.is_empty() {
+        let top = remap.get(&heard.lang).filter(|t| !t.is_empty()).unwrap_or(&heard.lang).clone();
+        if let Some(best) = allowed_instead(&v, &top, &voice.languages, remap) {
+            // e.g. Swedish with an English "MAGI" in front, heard as French
+            eprintln!(
+                "heard {:?} as {}, not one of {:?}: transcribing again as {best}",
+                heard.text, heard.lang, voice.languages
+            );
+            let again_v = transcribe_once(ep, wav, &best, prompt)?;
+            let mut again = heard_from(&again_v, &best);
+            again.langs = vec![best];
+            return Ok(again);
+        }
         if let Some(to) = remap.get(&heard.lang).filter(|to| !to.is_empty() && **to != heard.lang) {
             eprintln!("heard {:?} as {}, transcribing again as {to}", heard.text, heard.lang);
             let v = transcribe_once(ep, wav, to, prompt)?;
@@ -187,6 +194,23 @@ pub fn transcribe(
         heard.langs = langs;
     }
     Ok(heard)
+}
+
+/// When the detected language (after remap) isn't one the user speaks, the likeliest one they do speak
+/// (remapped languages add to it: da + no count for sv). None = keep what was heard.
+fn allowed_instead(v: &Value, top: &str, allowed: &[String], remap: &BTreeMap<String, String>) -> Option<String> {
+    if allowed.is_empty() || allowed.iter().any(|a| a == top) {
+        return None;
+    }
+    let probs = v.get("language_probabilities").and_then(Value::as_object)?;
+    let mut score: BTreeMap<&str, f64> = BTreeMap::new();
+    for (k, p) in probs {
+        let k = remap.get(k).filter(|t| !t.is_empty()).map(String::as_str).unwrap_or(k.as_str());
+        if allowed.iter().any(|a| a == k) {
+            *score.entry(k).or_default() += p.as_f64().unwrap_or(0.0);
+        }
+    }
+    score.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k.to_string())
 }
 
 fn heard_from(v: &Value, language: &str) -> Heard {
@@ -304,6 +328,17 @@ mod tests {
         assert_eq!(extract_json("```json\n{\"a\":1}\n```").unwrap()["a"], 1);
         assert_eq!(extract_json("{\"a\":2}").unwrap()["a"], 2);
         assert!(extract_json("no json here").is_none());
+    }
+
+    #[test]
+    fn outside_languages_go_to_the_likeliest_allowed() {
+        let remap: BTreeMap<String, String> =
+            [("da".to_string(), "sv".to_string()), ("no".to_string(), "sv".to_string())].into();
+        let allowed = vec!["en".to_string(), "sv".to_string(), "zh".to_string()];
+        let v = json!({"language_probabilities": {"fr": 0.4, "en": 0.2, "da": 0.15, "no": 0.15, "sv": 0.05}});
+        assert_eq!(allowed_instead(&v, "fr", &allowed, &remap), Some("sv".to_string()));
+        assert_eq!(allowed_instead(&v, "sv", &allowed, &remap), None);
+        assert_eq!(allowed_instead(&v, "fr", &[], &remap), None);
     }
 
     #[test]

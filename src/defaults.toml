@@ -164,6 +164,7 @@ min_rms = 120                   # quieter recordings count as silence (Whisper i
 language = ""                   # empty = auto-detect
 # auto-detect mistakes: a detected language listed here is transcribed again as the value
 language_remap = {}             # e.g. { da = "sv", no = "sv", nn = "sv" } for a Swede
+languages = []                  # e.g. ["en", "sv", "zh"]: a guess outside these (fr for accented "MAGI") is redone in the likeliest
 prompt = ""                     # spelling hints for Whisper (names, jargon)
 # shell pipeline that speaks the text it gets on stdin; empty = silent. Piper example:
 # tts = "piper --model ~/.local/share/piper/en_US-lessac-medium.onnx --output_raw 2>/dev/null | pw-play --raw --rate 22050 --channels 1 --format s16 -"
@@ -181,7 +182,7 @@ digest_output = true            # long or multi-line output is retold as a spoke
 enabled = true
 step_delay_ms = 120             # pause between chained steps (lets focus settle)
 launch_wait_s = 15              # "open X and fullscreen it": how long to wait for X's window
-wake_words = ["magi", "maggie", "margie", "magie", "maji", "mahji", "mogi", "marji", "madgie", "magee", "hey magi", "hey maggie", "okay magi", "ok magi"]
+wake_words = ["magi", "maggie", "margie", "magie", "maji", "mahji", "mogi", "marji", "madgie", "magee", "magge", "matty", "maddy", "maggan", "hey magi", "hey maggie", "okay magi", "ok magi"]
 lead_fillers = ["hey", "okay", "ok", "yo", "please", "can you", "could you", "would you", "will you", "i want to", "i want you to", "just", "go ahead and", "lets"]
 tail_fillers = ["please", "thanks", "thank you", "for me", "now", "right now"]
 fullscreen_cmd = ""             # e.g. "my-fullscreen {address}"; empty = Hyprland's own

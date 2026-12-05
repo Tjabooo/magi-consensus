@@ -698,13 +698,7 @@ fn main() {
             }
         },
         "hear" => match rest.first().map(std::fs::read) {
-            Some(Ok(wav)) => match llm::transcribe(
-                &cfg.endpoint,
-                &wav,
-                &cfg.voice.language,
-                &cfg.voice.prompt,
-                &cfg.voice.language_remap,
-            ) {
+            Some(Ok(wav)) => match llm::transcribe(&cfg.endpoint, &wav, &cfg.voice) {
                 Ok(t) => {
                     println!("{} [{}]", t.text, if t.langs.is_empty() { "?".to_string() } else { t.langs.join(",") });
                     0

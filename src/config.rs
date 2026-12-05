@@ -268,6 +268,10 @@ pub struct Voice {
     /// detected language → language to transcribe again in (e.g. da = "sv")
     #[serde(default)]
     pub language_remap: BTreeMap<String, String>,
+    /// the only languages the user speaks (after remap); anything else Whisper guesses is transcribed again
+    /// in the likeliest of these. Empty = any language.
+    #[serde(default)]
+    pub languages: Vec<String>,
     /// language code → TTS pipeline for replies in that language; others use `tts`
     #[serde(default)]
     pub tts_voices: BTreeMap<String, String>,

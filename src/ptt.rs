@@ -161,8 +161,7 @@ pub fn finish(cfg: &Config, pid: u32) -> Result<Option<llm::Heard>, String> {
     if level < cfg.voice.min_rms {
         return Ok(None);
     }
-    let heard =
-        llm::transcribe(&cfg.endpoint, &data, &cfg.voice.language, &cfg.voice.prompt, &cfg.voice.language_remap)?;
+    let heard = llm::transcribe(&cfg.endpoint, &data, &cfg.voice)?;
     let cleaned = heard.text.trim().trim_matches(|c: char| c == '.' || c.is_whitespace()).to_string();
     Ok((!cleaned.is_empty()).then_some(heard))
 }

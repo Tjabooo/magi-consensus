@@ -563,13 +563,7 @@ pub fn run(cfg: &Config, handle: impl Fn(&str, &str) + Send + Sync + 'static) ->
 fn understand(cfg: &Config, pcm: &[i16], handle: &dyn Fn(&str, &str)) {
     let t0 = Instant::now();
     let started = crate::hush::now();
-    let heard = match llm::transcribe(
-        &cfg.endpoint,
-        &wav(pcm),
-        &cfg.voice.language,
-        &cfg.voice.prompt,
-        &cfg.voice.language_remap,
-    ) {
+    let heard = match llm::transcribe(&cfg.endpoint, &wav(pcm), &cfg.voice) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("ears: speech failed: {e}");
