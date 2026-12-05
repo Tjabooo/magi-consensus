@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 (2026-12-05)
+
+- Her voice no longer skips words. sherpa-onnx's Kokoro drops every word missing from its lexicon
+  ("handsome's", "PC", "GTA", "Xbox", "Rockstar", "gets", words next to a quote mark), so English is now
+  turned into phonemes here (src/g2p.rs): lexicon words as they are, possessives and -s/-ed/-ing built
+  from the stem, acronyms letter by letter, compounds from known parts, and anything else spelled out.
+  Checked by transcribing the result: every word comes back.
+
 ## 0.9.0 (2026-12-05)
 
 - Kept Claude sessions: the ears daemon (and the new `consensus repl`) keep one `claude -p --input-format

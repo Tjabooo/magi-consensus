@@ -12,6 +12,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
+use crate::g2p::Lexicon;
+
 fn socket(cfg: &Config) -> PathBuf {
     if cfg.speak.socket.is_empty() {
         config::state_dir().join("tts.sock")
@@ -181,9 +183,23 @@ fn to_s16(samples: &[f32]) -> Vec<u8> {
 /// Speak `text` into `out` as 16-bit mono PCM, sentence by sentence. Stops when `out` stops taking it.
 /// The library keeps the callback after the call, so the writer sits behind a shared slot that is
 /// emptied (closing the socket or pipe) when generation ends.
-fn generate(tts: &OfflineTts, text: &str, sid: i32, speed: f32, out: impl Write + Send + 'static) {
+fn generate(
+    tts: &OfflineTts,
+    text: &str,
+    sid: i32,
+    speed: f32,
+    out: impl Write + Send + 'static,
+    lex: Option<&Lexicon>,
+) {
     let slot: Arc<Mutex<Option<Box<dyn Write + Send>>>> = Arc::new(Mutex::new(Some(Box::new(out))));
-    let gc = GenerationConfig { sid, speed: if speed > 0.0 { speed } else { 1.0 }, ..Default::default() };
+    // English: our own phonemes (sherpa would skip every word missing from its lexicon)
+    let phoneme_codepoints = lex.map(|l| l.sentences(text)).filter(|s| !s.is_empty());
+    let gc = GenerationConfig {
+        sid,
+        speed: if speed > 0.0 { speed } else { 1.0 },
+        phoneme_codepoints,
+        ..Default::default()
+    };
     let shared = Arc::clone(&slot);
     let cb = move |samples: &[f32], _progress: f32| -> bool {
         match shared.lock().ok().as_mut().and_then(|g| g.as_mut()) {
@@ -206,6 +222,9 @@ pub fn serve(cfg: &Config) -> Result<(), String> {
     let _ = std::fs::remove_file(&path);
     let t = std::time::Instant::now();
     let tts = engine(cfg)?;
+    let lex = Lexicon::load(&config::expand(&cfg.speak.model_dir))
+        .map_err(|e| eprintln!("tts: {e} (English words missing from the lexicon will be skipped)"))
+        .ok();
     let rate = tts.sample_rate();
     eprintln!("tts: Kokoro loaded in {} ms ({rate} Hz, {} threads)", t.elapsed().as_millis(), cfg.speak.threads);
     let listener = UnixListener::bind(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -219,13 +238,14 @@ pub fn serve(cfg: &Config) -> Result<(), String> {
         let text = req["text"].as_str().unwrap_or("").to_string();
         let sid = req["sid"].as_i64().unwrap_or(cfg.speak.sid as i64) as i32;
         let speed = req["speed"].as_f64().unwrap_or(cfg.speak.speed) as f32;
-        let text = if req["lang"].as_str() == Some("zh") { text } else { spell_numbers(&text) };
+        let zh = req["lang"].as_str() == Some("zh");
+        let text = if zh { text } else { spell_numbers(&text) };
         if stream.write_all(&rate.to_le_bytes()).is_err() || text.trim().is_empty() {
             continue;
         }
         let t = std::time::Instant::now();
         let Ok(w) = stream.try_clone() else { continue };
-        generate(&tts, &text, sid, speed, w);
+        generate(&tts, &text, sid, speed, w, if zh { None } else { lex.as_ref() });
         eprintln!("tts: {} chars in {} ms", text.chars().count(), t.elapsed().as_millis());
     }
     Ok(())
@@ -271,6 +291,7 @@ pub fn cmd_say(cfg: &Config, args: &[String]) -> i32 {
     // no server: load the model here
     eprintln!("say: no tts server at {}, loading Kokoro here", socket(cfg).display());
     let text = if lang == "zh" { text } else { spell_numbers(&text) };
+    let lex = if lang == "zh" { None } else { Lexicon::load(&config::expand(&cfg.speak.model_dir)).ok() };
     let tts = match engine(cfg) {
         Ok(t) => t,
         Err(e) => {
@@ -282,7 +303,7 @@ pub fn cmd_say(cfg: &Config, args: &[String]) -> i32 {
     match out {
         Some(p) => match std::fs::File::create(&p) {
             Ok(f) => {
-                generate(&tts, &text, sid, speed as f32, f);
+                generate(&tts, &text, sid, speed as f32, f, lex.as_ref());
                 0
             }
             Err(e) => {
@@ -293,7 +314,7 @@ pub fn cmd_say(cfg: &Config, args: &[String]) -> i32 {
         None => match player(cfg, rate) {
             Ok(mut child) => {
                 if let Some(si) = child.stdin.take() {
-                    generate(&tts, &text, sid, speed as f32, si);
+                    generate(&tts, &text, sid, speed as f32, si, lex.as_ref());
                 }
                 let _ = child.wait();
                 0

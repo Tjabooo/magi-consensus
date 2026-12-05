@@ -6,6 +6,7 @@ mod council;
 mod ears;
 mod exec;
 mod fast;
+mod g2p;
 mod hush;
 mod llm;
 mod memory;
