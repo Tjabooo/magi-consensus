@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 (2026-12-05)
+
+- Kept Claude sessions: the ears daemon (and the new `consensus repl`) keep one `claude -p --input-format
+  stream-json` session per prompt + schema + login open and send each request as one more turn, so Claude
+  Code doesn't start for every request. The planner's session opens when the daemon starts. Measured:
+  planning 3.1-3.5 s → 2.0-2.2 s. A session is replaced after 12 turns or 20 idle minutes; if it fails,
+  the request falls back to a one-shot call (and the other logins).
+- The planner's context (window, date, open apps) now goes with the request instead of the system prompt,
+  so the system prompt stays the same between requests.
+- `consensus repl`: type requests, one per line.
+
 ## 0.8.0 (2026-12-05)
 
 - Kokoro voice kept loaded: `consensus tts serve` (contrib/systemd/magi-tts.service) holds a sherpa-onnx

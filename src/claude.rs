@@ -5,10 +5,12 @@
 
 use crate::config::{self, Config};
 use serde_json::{json, Value};
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -285,6 +287,174 @@ fn finish(mut child: Child, timeout: u64) -> Result<(Vec<u8>, String), String> {
     }
 }
 
+// ── Kept sessions ───────────────────────────────────────────────────────────────
+// A long-running process (the ears daemon) keeps `claude -p --input-format stream-json` sessions open:
+// each request is one more turn, so it skips starting Claude Code (~0.5-1 s). A session is used for one
+// system prompt + schema + login; it is replaced after MAX_TURNS turns or MAX_IDLE without use.
+
+static KEEP: AtomicBool = AtomicBool::new(false);
+static POOL: Mutex<Vec<Session>> = Mutex::new(Vec::new());
+const MAX_TURNS: u32 = 12;
+const MAX_IDLE: Duration = Duration::from_secs(20 * 60);
+
+struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    lines: mpsc::Receiver<String>,
+    key: String,
+    turns: u32,
+    last: Instant,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Keep sessions open from now on (only worth it in a long-running process).
+pub fn keep_sessions() {
+    KEEP.store(true, Ordering::Relaxed);
+}
+
+fn session_key(login: &str, model: &str, system: &str, schema: &Value, tools: bool) -> String {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (system, schema.to_string()).hash(&mut h);
+    format!("{login}|{model}|{tools}|{:x}", h.finish())
+}
+
+fn spawn_session(
+    cfg: &Config,
+    login: &Login,
+    model: &str,
+    system: &str,
+    schema: &Value,
+    tools: bool,
+) -> Result<Session, String> {
+    let mut cmd = command(cfg, login, model, system, "stream-json", tools);
+    cmd.args(["--input-format", "stream-json", "--verbose", "--json-schema", &schema.to_string()]);
+    cmd.stderr(Stdio::null());
+    let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", cfg.claude.binary))?;
+    let stdin = child.stdin.take().ok_or("claude: no stdin")?;
+    let stdout = child.stdout.take().ok_or("claude: no stdout")?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(Session {
+        child,
+        stdin,
+        lines: rx,
+        key: session_key(&login.name, model, system, schema, tools),
+        turns: 0,
+        last: Instant::now(),
+    })
+}
+
+/// One turn in a kept session: the result object, like `claude -p --output-format json` gives.
+fn ask_session(s: &mut Session, user: &str, timeout: u64) -> Result<Value, String> {
+    if matches!(s.child.try_wait(), Ok(Some(_))) {
+        return Err("session ended".into());
+    }
+    let msg = json!({"type": "user", "message": {"role": "user", "content": user}});
+    writeln!(s.stdin, "{msg}").and_then(|_| s.stdin.flush()).map_err(|e| format!("session: {e}"))?;
+    let deadline = Instant::now() + Duration::from_secs(timeout);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let line = s.lines.recv_timeout(left).map_err(|_| "session: no answer".to_string())?;
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if v.get("type").and_then(Value::as_str) == Some("result") {
+            s.turns += 1;
+            s.last = Instant::now();
+            return Ok(v);
+        }
+    }
+}
+
+/// The best login that isn't known to be out.
+fn first_login(cfg: &Config, model: &str) -> Option<Login> {
+    ranked(cfg, model).into_iter().find(|l| !(l.left == Some(0.0) && l.detail == "hit a limit"))
+}
+
+/// Open a session ahead of the first request (the ears daemon, at start).
+pub fn prewarm(cfg: &Config, model: &str, system: &str, schema: &Value, tools: bool) {
+    let Some(m) = route(cfg, model) else { return };
+    let Some(login) = first_login(cfg, m) else { return };
+    match spawn_session(cfg, &login, m, system, schema, tools) {
+        Ok(s) => {
+            eprintln!("claude: kept session ready ({m} via {})", login.name);
+            if let Ok(mut p) = POOL.lock() {
+                p.push(s);
+            }
+        }
+        Err(e) => eprintln!("claude: prewarm: {e}"),
+    }
+}
+
+/// A turn in a kept session (opened if there is none). None: not kept, or the session failed (the
+/// caller then runs a one-shot call, which also tries the other logins).
+fn call_kept(cfg: &Config, model: &str, system: &str, user: &str, schema: &Value, tools: bool) -> Option<Value> {
+    if !KEEP.load(Ordering::Relaxed) {
+        return None;
+    }
+    let login = first_login(cfg, model)?;
+    let key = session_key(&login.name, model, system, schema, tools);
+    let t = Instant::now();
+    let taken = POOL.lock().ok().and_then(|mut p| {
+        p.retain(|s| s.last.elapsed() < MAX_IDLE && s.turns < MAX_TURNS);
+        p.iter().position(|s| s.key == key).map(|i| p.swap_remove(i))
+    });
+    let mut s = match taken {
+        Some(s) => s,
+        None => spawn_session(cfg, &login, model, system, schema, tools).map_err(|e| eprintln!("claude: {e}")).ok()?,
+    };
+    match ask_session(&mut s, user, cfg.claude.timeout) {
+        Ok(v) if !v.get("is_error").and_then(Value::as_bool).unwrap_or(false) => {
+            eprintln!(
+                "claude: {model} via {} in {} ms (kept session, turn {})",
+                login.name,
+                t.elapsed().as_millis(),
+                s.turns
+            );
+            crate::llm::set_brain(format!("claude {model} ({})", login.name));
+            if s.turns < MAX_TURNS {
+                if let Ok(mut p) = POOL.lock() {
+                    p.push(s);
+                }
+            } else {
+                // its replacement starts now, not on the next request
+                let (c, l, m, sy, sc) =
+                    (cfg.clone(), login.clone(), model.to_string(), system.to_string(), schema.clone());
+                std::thread::spawn(move || {
+                    if let Ok(n) = spawn_session(&c, &l, &m, &sy, &sc, tools) {
+                        if let Ok(mut p) = POOL.lock() {
+                            p.push(n);
+                        }
+                    }
+                });
+            }
+            Some(v)
+        }
+        Ok(v) => {
+            let r = v.get("result").and_then(Value::as_str).unwrap_or("error");
+            if looks_limited(r) {
+                mark_limited(&login.name);
+            }
+            eprintln!("claude: kept session ({}): {}", login.name, r.chars().take(200).collect::<String>());
+            None
+        }
+        Err(e) => {
+            eprintln!("claude: kept session ({}): {e}", login.name);
+            None
+        }
+    }
+}
+
 /// One `claude -p` call per login in order until one answers. Returns the parsed result object.
 fn call(
     cfg: &Config,
@@ -294,6 +464,9 @@ fn call(
     schema: Option<&Value>,
     tools: bool,
 ) -> Result<Value, String> {
+    if let Some(v) = schema.and_then(|s| call_kept(cfg, model, system, user, s, tools)) {
+        return Ok(v);
+    }
     let mut errors = Vec::new();
     for login in ranked(cfg, model) {
         if login.left == Some(0.0) && login.detail == "hit a limit" {

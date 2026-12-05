@@ -34,6 +34,7 @@ USAGE
   consensus ears test FILE.wav                  where the wake word is heard in a 16 kHz mono WAV
   consensus ears debug on|off                   save every burst of speech (last 40) to tune the wake word
   consensus commands                            the fast phrases, as configured
+  consensus repl [--dry-run] [--quiet]          type requests, one per line (keeps one Claude session open)
   consensus check COMMAND...                    hard rules only, no models
   consensus hear FILE.wav                       transcribe only (tests the speech endpoint)
   consensus write [--send] -- BRIEF             compose text (an essay, a reply...) and type it into the focused window; --stop ends it
@@ -135,6 +136,10 @@ fn cmd_ears(cfg: &Config, what: &str, rest: &[String]) -> i32 {
     };
     match what {
         "run" => {
+            // a long-running process: keep Claude sessions open, the planner's ready before the first "MAGI"
+            claude::keep_sessions();
+            let c0 = cfg.clone();
+            std::thread::spawn(move || council::prewarm(&c0));
             let c2 = cfg.clone();
             match ears::run(cfg, move |text: &str, lang: &str| {
                 let o = Opts {
@@ -647,6 +652,19 @@ fn main() {
         }
         "ears" => cmd_ears(&cfg, rest.first().map(String::as_str).unwrap_or("status"), rest.get(1..).unwrap_or(&[])),
         "commands" => cmd_commands(&cfg),
+        // one request per line on stdin, with the voice path's kept Claude session (typing to MAGI, tests)
+        "repl" => {
+            claude::keep_sessions();
+            council::prewarm(&cfg);
+            let o = Opts { source: "repl", ..o.clone() };
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                let t = line.trim();
+                if !t.is_empty() {
+                    handle(&cfg, t, &o);
+                }
+            }
+            0
+        }
         "forget" => {
             memory::clear();
             println!("conversation forgotten");

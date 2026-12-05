@@ -214,6 +214,19 @@ pub fn language_name(code: &str) -> &str {
 
 /// The planner's user message: the request, the language it was spoken in (and so the language to
 /// answer in, if there is a voice for it), recent conversation.
+fn with_context(context: &str) -> String {
+    if context.trim().is_empty() {
+        String::new()
+    } else {
+        format!("Current context:\n{}\n\n", context.trim_end())
+    }
+}
+
+/// Open the planner's Claude session ahead of the first request (the ears daemon, at start).
+pub fn prewarm(cfg: &Config) {
+    crate::claude::prewarm(cfg, &cfg.planner.model, &planner_prompt(cfg, ""), &planner_schema(), true);
+}
+
 pub fn request_message(cfg: &Config, request: &str, lang: &str, history: &str) -> String {
     let mut m = String::new();
     if !history.trim().is_empty() {
@@ -269,8 +282,9 @@ fn plan_once(
     let v = llm::chat_json(
         cfg,
         &p.model,
-        &planner_prompt(cfg, context),
-        &(request_message(cfg, request, lang, history) + note),
+        // the context goes with the request, so the system prompt stays the same (kept Claude sessions)
+        &planner_prompt(cfg, ""),
+        &(with_context(context) + &request_message(cfg, request, lang, history) + note),
         &planner_schema(),
         p.temperature,
         p.max_tokens,
