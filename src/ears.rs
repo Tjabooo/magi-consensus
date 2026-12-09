@@ -342,12 +342,18 @@ fn sh_bg(cmd: &str) {
     if cmd.trim().is_empty() {
         return;
     }
-    let _ = Command::new("sh")
+    let child = Command::new("sh")
         .args(["-c", &config::expand_cmd(cmd)])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
+    if let Ok(mut child) = child {
+        // reap it: the daemon runs for days, and each sound that isn't waited for stays behind as a zombie
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 enum State {

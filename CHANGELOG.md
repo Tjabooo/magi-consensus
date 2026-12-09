@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Ears: the wake sound's player is waited for, so the daemon no longer leaves one `pw-play` zombie behind
+  per wake word.
+
 ## 0.9.2 (2026-12-05)
 
 - `voice.languages`: the languages you speak (e.g. ["en", "sv", "zh"]). When Whisper guesses another one
