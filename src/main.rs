@@ -733,7 +733,14 @@ fn main() {
             0
         }
         "log" => cmd_log(rest.first().and_then(|n| n.parse().ok()).unwrap_or(10)),
-        "say" => voice::cmd_say(&cfg, &rest),
+        // `--lang` is taken by the parser above: hand it back (zh replies were read the English way)
+        "say" => {
+            let mut a = rest.clone();
+            if !o.lang.is_empty() {
+                a.extend(["--lang".to_string(), o.lang.clone()]);
+            }
+            voice::cmd_say(&cfg, &a)
+        }
         "tts" => match rest.first().map(String::as_str) {
             Some("serve") => match voice::serve(&cfg) {
                 Ok(()) => 0,

@@ -180,9 +180,51 @@ fn to_s16(samples: &[f32]) -> Vec<u8> {
     out
 }
 
+/// Chinese text split into runs Kokoro can say: (run, is_latin). Kokoro's mixed-language path keeps only
+/// the English words of a sentence that has both ("你又在练Bing Chilling了" came out as "Bing Chilling"),
+/// so Latin words (with the spaces and apostrophes between them) become runs of their own.
+fn mixed_runs(text: &str) -> Vec<(String, bool)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let latin = chars[i].is_ascii_alphabetic();
+        let start = i;
+        if latin {
+            // letters, plus spaces/'/- that sit between two letters ("Bing Chilling", "don't")
+            while i < chars.len()
+                && (chars[i].is_ascii_alphabetic()
+                    || (matches!(chars[i], ' ' | '\'' | '-')
+                        && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == ' ')
+                        && chars[start..i].iter().any(char::is_ascii_alphabetic)))
+            {
+                i += 1;
+            }
+        } else {
+            while i < chars.len() && !chars[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+        }
+        let run: String = chars[start..i].iter().collect();
+        // a run of only spaces/punctuation says nothing: glue it to the previous run
+        if !latin && !run.chars().any(char::is_alphanumeric) {
+            if let Some(last) = runs.last_mut() {
+                if !last.1 {
+                    last.0.push_str(&run);
+                }
+            }
+            continue;
+        }
+        runs.push((run.trim().to_string(), latin));
+    }
+    runs.retain(|(r, _)| !r.is_empty());
+    runs
+}
+
 /// Speak `text` into `out` as 16-bit mono PCM, sentence by sentence. Stops when `out` stops taking it.
 /// The library keeps the callback after the call, so the writer sits behind a shared slot that is
-/// emptied (closing the socket or pipe) when generation ends.
+/// emptied (closing the socket or pipe) when generation ends. `zh`: Chinese text, spoken run by run
+/// (see `mixed_runs`) so English words in it don't swallow the Chinese.
 fn generate(
     tts: &OfflineTts,
     text: &str,
@@ -190,24 +232,37 @@ fn generate(
     speed: f32,
     out: impl Write + Send + 'static,
     lex: Option<&Lexicon>,
+    zh: bool,
 ) {
     let slot: Arc<Mutex<Option<Box<dyn Write + Send>>>> = Arc::new(Mutex::new(Some(Box::new(out))));
-    // English: our own phonemes (sherpa would skip every word missing from its lexicon)
-    let phoneme_codepoints = lex.map(|l| l.sentences(text)).filter(|s| !s.is_empty());
-    let gc = GenerationConfig {
-        sid,
-        speed: if speed > 0.0 { speed } else { 1.0 },
-        phoneme_codepoints,
-        ..Default::default()
-    };
-    let shared = Arc::clone(&slot);
-    let cb = move |samples: &[f32], _progress: f32| -> bool {
-        match shared.lock().ok().as_mut().and_then(|g| g.as_mut()) {
-            Some(w) => w.write_all(&to_s16(samples)).and_then(|_| w.flush()).is_ok(),
-            None => false,
+    let runs = if zh { mixed_runs(text) } else { vec![(text.to_string(), true)] };
+    for (run, latin) in runs {
+        if slot.lock().map(|g| g.is_none()).unwrap_or(true) {
+            break; // the listener went away (hush)
         }
-    };
-    let _ = tts.generate_with_config(text, &gc, Some(cb));
+        let run = if latin && zh { spell_numbers(&run) } else { run };
+        // English: our own phonemes (sherpa would skip every word missing from its lexicon)
+        let phoneme_codepoints = if latin { lex.map(|l| l.sentences(&run)).filter(|s| !s.is_empty()) } else { None };
+        let gc = GenerationConfig {
+            sid,
+            speed: if speed > 0.0 { speed } else { 1.0 },
+            phoneme_codepoints,
+            ..Default::default()
+        };
+        let shared = Arc::clone(&slot);
+        let cb = move |samples: &[f32], _progress: f32| -> bool {
+            let mut g = match shared.lock() {
+                Ok(g) => g,
+                Err(_) => return false,
+            };
+            let ok = g.as_mut().is_some_and(|w| w.write_all(&to_s16(samples)).and_then(|_| w.flush()).is_ok());
+            if !ok {
+                g.take();
+            }
+            ok
+        };
+        let _ = tts.generate_with_config(&run, &gc, Some(cb));
+    }
     // drop the writer: EOF for the player / client
     let taken = slot.lock().map(|mut g| g.take());
     drop(taken);
@@ -245,7 +300,7 @@ pub fn serve(cfg: &Config) -> Result<(), String> {
         }
         let t = std::time::Instant::now();
         let Ok(w) = stream.try_clone() else { continue };
-        generate(&tts, &text, sid, speed, w, if zh { None } else { lex.as_ref() });
+        generate(&tts, &text, sid, speed, w, lex.as_ref(), zh);
         eprintln!("tts: {} chars in {} ms", text.chars().count(), t.elapsed().as_millis());
     }
     Ok(())
@@ -291,7 +346,7 @@ pub fn cmd_say(cfg: &Config, args: &[String]) -> i32 {
     // no server: load the model here
     eprintln!("say: no tts server at {}, loading Kokoro here", socket(cfg).display());
     let text = if lang == "zh" { text } else { spell_numbers(&text) };
-    let lex = if lang == "zh" { None } else { Lexicon::load(&config::expand(&cfg.speak.model_dir)).ok() };
+    let lex = Lexicon::load(&config::expand(&cfg.speak.model_dir)).ok();
     let tts = match engine(cfg) {
         Ok(t) => t,
         Err(e) => {
@@ -303,7 +358,7 @@ pub fn cmd_say(cfg: &Config, args: &[String]) -> i32 {
     match out {
         Some(p) => match std::fs::File::create(&p) {
             Ok(f) => {
-                generate(&tts, &text, sid, speed as f32, f, lex.as_ref());
+                generate(&tts, &text, sid, speed as f32, f, lex.as_ref(), lang == "zh");
                 0
             }
             Err(e) => {
@@ -314,7 +369,7 @@ pub fn cmd_say(cfg: &Config, args: &[String]) -> i32 {
         None => match player(cfg, rate) {
             Ok(mut child) => {
                 if let Some(si) = child.stdin.take() {
-                    generate(&tts, &text, sid, speed as f32, si, lex.as_ref());
+                    generate(&tts, &text, sid, speed as f32, si, lex.as_ref(), lang == "zh");
                 }
                 let _ = child.wait();
                 0
@@ -354,6 +409,24 @@ fn play_from(cfg: &Config, rate: i32, s: &mut UnixStream, out: Option<PathBuf>) 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mixed_runs_split_latin_out_of_chinese() {
+        let r = super::mixed_runs("早上好，亲爱的！你又在练Bing Chilling了，好吗？");
+        assert_eq!(
+            r,
+            vec![
+                ("早上好，亲爱的！你又在练".to_string(), false),
+                ("Bing Chilling".to_string(), true),
+                ("了，好吗？".to_string(), false)
+            ]
+        );
+        assert_eq!(super::mixed_runs("你好"), vec![("你好".to_string(), false)]);
+        assert_eq!(
+            super::mixed_runs("I don't know 好"),
+            vec![("I don't know".to_string(), true), ("好".to_string(), false)]
+        );
+    }
+
     #[test]
     fn numbers_are_spelled_out() {
         use super::spell_numbers as s;
