@@ -21,7 +21,7 @@ jobs:
           prefix-key: v1-sherpa  # one cold build so both caches start in step
       # sherpa-onnx-sys downloads its static libs into target/sherpa-onnx-prebuilt; rust-cache prunes that
       # folder but keeps the build script's output, so the link fails on a warm cache without this
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/sherpa-onnx-prebuilt
           key: sherpa-onnx-prebuilt-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
